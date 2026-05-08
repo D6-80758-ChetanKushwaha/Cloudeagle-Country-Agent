@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>AI Chatbot</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <style>
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #0f172a;
+      color: white;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+    }
+
+    .chat-container {
+      width: 420px;
+      height: 650px;
+      background: #111827;
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      overflow: hidden;
+    }
+
+    .header {
+      padding: 16px;
+      font-size: 18px;
+      font-weight: 600;
+      background: #1f2937;
+      border-bottom: 1px solid #374151;
+    }
+
+    .messages {
+      flex: 1;
+      padding: 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .message {
+      padding: 10px 14px;
+      border-radius: 12px;
+      max-width: 75%;
+      line-height: 1.4;
+      word-wrap: break-word;
+    }
+
+    .user {
+      align-self: flex-end;
+      background: #4f46e5;
+    }
+
+    .bot {
+      align-self: flex-start;
+      background: #374151;
+    }
+
+    .input-box {
+      display: flex;
+      padding: 12px;
+      border-top: 1px solid #374151;
+      background: #1f2937;
+    }
+
+    input {
+      flex: 1;
+      padding: 10px;
+      border-radius: 8px;
+      border: none;
+      outline: none;
+      background: #111827;
+      color: white;
+    }
+
+    button {
+      margin-left: 10px;
+      padding: 10px 16px;
+      border: none;
+      border-radius: 8px;
+      background: #4f46e5;
+      color: white;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #4338ca;
+    }
+
+    .typing {
+      opacity: 0.6;
+      font-style: italic;
+    }
+
+    .status {
+      align-self: flex-start;
+      background: #1f2937;
+      border: 1px dashed #4b5563;
+      color: #bfdbfe;
+      font-size: 12px;
+      max-width: 90%;
+    }
+
+    .status.done {
+      color: #bbf7d0;
+      border-color: #166534;
+    }
+
+    .status.error {
+      color: #fecaca;
+      border-color: #7f1d1d;
+    }
+
+    .json-preview {
+      align-self: flex-start;
+      background: #0b1220;
+      border: 1px solid #334155;
+      color: #93c5fd;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      white-space: pre-wrap;
+      max-width: 90%;
+      overflow-x: auto;
+    }
+
+    .extract-card {
+      align-self: flex-start;
+      background: #0b1220;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      width: min(92%, 360px);
+      padding: 10px 12px;
+    }
+
+    .extract-card details {
+      width: 100%;
+    }
+
+    .extract-card summary {
+      cursor: pointer;
+      list-style: none;
+      font-weight: 600;
+      color: #bfdbfe;
+      outline: none;
+    }
+
+    .extract-card summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .extract-card summary::before {
+      content: "▸ ";
+      color: #93c5fd;
+    }
+
+    .extract-card details[open] summary::before {
+      content: "▾ ";
+    }
+
+    .extract-items {
+      margin-top: 10px;
+      display: grid;
+      gap: 6px;
+    }
+
+    .extract-row {
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 8px;
+      padding: 8px;
+      font-size: 12px;
+      line-height: 1.35;
+    }
+
+    .extract-key {
+      color: #93c5fd;
+      font-weight: 600;
+      margin-bottom: 3px;
+    }
+
+    .extract-value {
+      color: #e2e8f0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+  </style>
+</head>
+
+<body>
+
+<div class="chat-container">
+  <div class="header">AI Chatbot</div>
+
+  <div id="messages" class="messages"></div>
+
+  <div class="input-box">
+    <input id="input" placeholder="Ask something..." />
+    <button onclick="sendMessage()">Send</button>
+  </div>
+</div>
+
+<script>
+  if (window.location.protocol === "file:") {
+    window.location.replace("http://127.0.0.1:8000/");
+  }
+
+  const messagesDiv = document.getElementById("messages");
+  const input = document.getElementById("input");
+  const API_BASE = window.location.protocol === "file:" ? "http://127.0.0.1:8000" : "";
+  const RESOLVED_API_BASE = API_BASE || window.location.origin;
+  const SESSION_STORAGE_KEY = "country-chat-session-id";
+  let currentEventSource = null;
+  let chatSessionId = localStorage.getItem(SESSION_STORAGE_KEY) || "";
+
+  if (!chatSessionId) {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      chatSessionId = window.crypto.randomUUID();
+    } else {
+      chatSessionId = `session-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    }
+    localStorage.setItem(SESSION_STORAGE_KEY, chatSessionId);
+  }
+
+  function addMessage(text, type) {
+    const msg = document.createElement("div");
+    msg.className = "message " + type;
+    msg.innerText = text;
+    messagesDiv.appendChild(msg);
+    messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    return msg;
+  }
+
+  function addExtractedDataCard(data) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "message bot extract-card";
+
+    const details = document.createElement("details");
+    details.open = false;
+
+    const summary = document.createElement("summary");
+    summary.innerText = "Extracted Data";
+    details.appendChild(summary);
+
+    const items = document.createElement("div");
+    items.className = "extract-items";
+
+    const entries = Object.entries(data || {});
+    if (entries.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "extract-row";
+      empty.innerText = "No extracted data found.";
+      items.appendChild(empty);
+    } else {
+      for (const [key, value] of entries) {
+        const row = document.createElement("div");
+        row.className = "extract-row";
+
+        const keyEl = document.createElement("div");
+        keyEl.className = "extract-key";
+        keyEl.innerText = key;
+
+        const valueEl = document.createElement("div");
+        valueEl.className = "extract-value";
+        valueEl.innerText =
+          typeof value === "string"
+            ? value
+            : JSON.stringify(value, null, 2);
+
+        row.appendChild(keyEl);
+        row.appendChild(valueEl);
+        items.appendChild(row);
+      }
+    }
+
+    details.appendChild(items);
+    wrapper.appendChild(details);
+    messagesDiv.appendChild(wrapper);
+    messagesDiv.scrollTop = messagesDiv.scrollHeight;
+  }
+
+  function sendMessage() {
+    const query = input.value.trim();
+    if (!query) return;
+
+    if (currentEventSource) {
+      currentEventSource.close();
+      currentEventSource = null;
+    }
+
+    input.value = "";
+
+    // Add user message
+    addMessage(query, "user");
+
+    // Create bot message placeholder
+    const statusMessage = addMessage("⏳ Starting...", "bot typing status");
+    const botMessage = addMessage("...", "bot typing");
+
+    let fullResponse = "";
+
+    const eventSource = new EventSource(
+      `${RESOLVED_API_BASE}/chat/stream?query=${encodeURIComponent(query)}&session_id=${encodeURIComponent(chatSessionId)}`
+    );
+    currentEventSource = eventSource;
+
+    eventSource.addEventListener("session", (event) => {
+      const incomingSessionId = (event.data || "").trim();
+      if (!incomingSessionId) return;
+      chatSessionId = incomingSessionId;
+      localStorage.setItem(SESSION_STORAGE_KEY, chatSessionId);
+    });
+
+    eventSource.addEventListener("token", (event) => {
+      fullResponse += event.data;
+      botMessage.innerText = fullResponse;
+      botMessage.classList.remove("typing");
+    });
+
+    eventSource.addEventListener("status", (event) => {
+      try {
+        const payload = JSON.parse(event.data);
+        const stage = payload.stage || "";
+        const message = payload.message || "Working...";
+        if (stage === "done") {
+          statusMessage.innerText = `✅ ${message}`;
+          statusMessage.classList.remove("typing", "error");
+          statusMessage.classList.add("done");
+        } else {
+          statusMessage.innerText = `⏳ ${message}`;
+          statusMessage.classList.remove("done", "error");
+          statusMessage.classList.add("typing");
+        }
+      } catch {
+        statusMessage.innerText = `⏳ ${event.data}`;
+      }
+    });
+
+    eventSource.addEventListener("extracted_json", (event) => {
+      try {
+        const parsed = JSON.parse(event.data);
+        addExtractedDataCard(parsed);
+      } catch {
+        addMessage(`Extracted data preview:\n${event.data}`, "bot json-preview");
+      }
+    });
+
+    eventSource.addEventListener("app_error", (event) => {
+      eventSource.close();
+      currentEventSource = null;
+      botMessage.innerText = `⚠️ ${event.data}`;
+      botMessage.classList.remove("typing");
+      statusMessage.innerText = "⚠️ Failed";
+      statusMessage.classList.remove("typing", "done");
+      statusMessage.classList.add("error");
+    });
+
+    eventSource.addEventListener("end", () => {
+      eventSource.close();
+      currentEventSource = null;
+      if (!statusMessage.classList.contains("error")) {
+        statusMessage.innerText = "✅ Completed.";
+        statusMessage.classList.remove("typing");
+        statusMessage.classList.add("done");
+      }
+      if (fullResponse.trim() === "") {
+        botMessage.innerText = "⚠️ No response returned";
+        botMessage.classList.remove("typing");
+      }
+    });
+
+    eventSource.onerror = () => {
+      eventSource.close();
+      currentEventSource = null;
+      if (fullResponse.trim() === "") {
+        botMessage.innerText = `⚠️ Could not reach backend at ${RESOLVED_API_BASE}. Start server and try again.`;
+        botMessage.classList.remove("typing");
+      }
+    };
+  }
+
+  // Enter key support
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") sendMessage();
+  });
+</script>
+
+</body>
+</html>
