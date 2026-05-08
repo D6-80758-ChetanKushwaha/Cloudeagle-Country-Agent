@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>AI Chatbot</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <style>
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #0f172a;
+      color: white;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+    }
+
+    .chat-container {
+      width: 420px;
+      height: 650px;
+      background: #111827;
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      overflow: hidden;
+    }
+
+    .header {
+      padding: 16px;
+      font-size: 18px;
+      font-weight: 600;
+      background: #1f2937;
+      border-bottom: 1px solid #374151;
+    }
+
+    .messages {
+      flex: 1;
+      padding: 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .message {
+      padding: 10px 14px;
+      border-radius: 12px;
+      max-width: 75%;
+      line-height: 1.4;
+      word-wrap: break-word;
+    }
+
+    .user {
+      align-self: flex-end;
+      background: #4f46e5;
+    }
+
+    .bot {
+      align-self: flex-start;
+      background: #374151;
+    }
+
+    .input-box {
+      display: flex;
+      padding: 12px;
+      border-top: 1px solid #374151;
+      background: #1f2937;
+    }
+
+    input {
+      flex: 1;
+      padding: 10px;
+      border-radius: 8px;
+      border: none;
+      outline: none;
+      background: #111827;
+      color: white;
+    }
+
+    button {
+      margin-left: 10px;
+      padding: 10px 16px;
+      border: none;
+      border-radius: 8px;
+      background: #4f46e5;
+      color: white;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #4338ca;
+    }
+
+    .typing {
+      opacity: 0.6;
+      font-style: italic;
+    }
+  </style>
+</head>
+
+<body>
+
+<div class="chat-container">
+  <div class="header">AI Chatbot</div>
+
+  <div id="messages" class="messages"></div>
+
+  <div class="input-box">
+    <input id="input" placeholder="Ask something..." />
+    <button onclick="sendMessage()">Send</button>
+  </div>
+</div>
+
+<script>
+  const messagesDiv = document.getElementById("messages");
+  const input = document.getElementById("input");
+  const API_BASE = window.location.protocol === "file:" ? "http://127.0.0.1:8000" : "";
+  let currentEventSource = null;
+
+  function addMessage(text, type) {
+    const msg = document.createElement("div");
+    msg.className = "message " + type;
+    msg.innerText = text;
+    messagesDiv.appendChild(msg);
+    messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    return msg;
+  }
+
+  function sendMessage() {
+    const query = input.value.trim();
+    if (!query) return;
+
+    if (currentEventSource) {
+      currentEventSource.close();
+      currentEventSource = null;
+    }
+
+    input.value = "";
+
+    // Add user message
+    addMessage(query, "user");
+
+    // Create bot message placeholder
+    const botMessage = addMessage("...", "bot typing");
+
+    let fullResponse = "";
+
+    const eventSource = new EventSource(
+      `${API_BASE}/chat/stream?query=${encodeURIComponent(query)}`
+    );
+    currentEventSource = eventSource;
+
+    eventSource.addEventListener("token", (event) => {
+      fullResponse += event.data;
+      botMessage.innerText = fullResponse;
+      botMessage.classList.remove("typing");
+    });
+
+    eventSource.addEventListener("app_error", (event) => {
+      eventSource.close();
+      currentEventSource = null;
+      botMessage.innerText = `⚠️ ${event.data}`;
+      botMessage.classList.remove("typing");
+    });
+
+    eventSource.addEventListener("end", () => {
+      eventSource.close();
+      currentEventSource = null;
+      if (fullResponse.trim() === "") {
+        botMessage.innerText = "⚠️ No response returned";
+        botMessage.classList.remove("typing");
+      }
+    });
+
+    eventSource.onerror = () => {
+      eventSource.close();
+      currentEventSource = null;
+      if (fullResponse.trim() === "") {
+        botMessage.innerText = "⚠️ Error receiving response";
+        botMessage.classList.remove("typing");
+      }
+    };
+  }
+
+  // Enter key support
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") sendMessage();
+  });
+</script>
+
+</body>
+</html>

@@ -1,0 +1,7 @@
+fastapi>=0.136.1
+langchain-openai>=1.2.1
+langgraph>=1.1.10
+python-dotenv>=1.2.2
+requests>=2.32.0
+sse-starlette>=3.4.2
+uvicorn>=0.30.0
