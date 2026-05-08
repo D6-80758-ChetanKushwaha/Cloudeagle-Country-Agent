@@ -98,6 +98,98 @@
       opacity: 0.6;
       font-style: italic;
     }
+
+    .status {
+      align-self: flex-start;
+      background: #1f2937;
+      border: 1px dashed #4b5563;
+      color: #bfdbfe;
+      font-size: 12px;
+      max-width: 90%;
+    }
+
+    .status.done {
+      color: #bbf7d0;
+      border-color: #166534;
+    }
+
+    .status.error {
+      color: #fecaca;
+      border-color: #7f1d1d;
+    }
+
+    .json-preview {
+      align-self: flex-start;
+      background: #0b1220;
+      border: 1px solid #334155;
+      color: #93c5fd;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      white-space: pre-wrap;
+      max-width: 90%;
+      overflow-x: auto;
+    }
+
+    .extract-card {
+      align-self: flex-start;
+      background: #0b1220;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      width: min(92%, 360px);
+      padding: 10px 12px;
+    }
+
+    .extract-card details {
+      width: 100%;
+    }
+
+    .extract-card summary {
+      cursor: pointer;
+      list-style: none;
+      font-weight: 600;
+      color: #bfdbfe;
+      outline: none;
+    }
+
+    .extract-card summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .extract-card summary::before {
+      content: "▸ ";
+      color: #93c5fd;
+    }
+
+    .extract-card details[open] summary::before {
+      content: "▾ ";
+    }
+
+    .extract-items {
+      margin-top: 10px;
+      display: grid;
+      gap: 6px;
+    }
+
+    .extract-row {
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 8px;
+      padding: 8px;
+      font-size: 12px;
+      line-height: 1.35;
+    }
+
+    .extract-key {
+      color: #93c5fd;
+      font-weight: 600;
+      margin-bottom: 3px;
+    }
+
+    .extract-value {
+      color: #e2e8f0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
   </style>
 </head>
 
@@ -129,6 +221,54 @@
     return msg;
   }
 
+  function addExtractedDataCard(data) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "message bot extract-card";
+
+    const details = document.createElement("details");
+    details.open = false;
+
+    const summary = document.createElement("summary");
+    summary.innerText = "Extracted Data";
+    details.appendChild(summary);
+
+    const items = document.createElement("div");
+    items.className = "extract-items";
+
+    const entries = Object.entries(data || {});
+    if (entries.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "extract-row";
+      empty.innerText = "No extracted data found.";
+      items.appendChild(empty);
+    } else {
+      for (const [key, value] of entries) {
+        const row = document.createElement("div");
+        row.className = "extract-row";
+
+        const keyEl = document.createElement("div");
+        keyEl.className = "extract-key";
+        keyEl.innerText = key;
+
+        const valueEl = document.createElement("div");
+        valueEl.className = "extract-value";
+        valueEl.innerText =
+          typeof value === "string"
+            ? value
+            : JSON.stringify(value, null, 2);
+
+        row.appendChild(keyEl);
+        row.appendChild(valueEl);
+        items.appendChild(row);
+      }
+    }
+
+    details.appendChild(items);
+    wrapper.appendChild(details);
+    messagesDiv.appendChild(wrapper);
+    messagesDiv.scrollTop = messagesDiv.scrollHeight;
+  }
+
   function sendMessage() {
     const query = input.value.trim();
     if (!query) return;
@@ -144,6 +284,7 @@
     addMessage(query, "user");
 
     // Create bot message placeholder
+    const statusMessage = addMessage("⏳ Starting...", "bot typing status");
     const botMessage = addMessage("...", "bot typing");
 
     let fullResponse = "";
@@ -159,16 +300,52 @@
       botMessage.classList.remove("typing");
     });
 
+    eventSource.addEventListener("status", (event) => {
+      try {
+        const payload = JSON.parse(event.data);
+        const stage = payload.stage || "";
+        const message = payload.message || "Working...";
+        if (stage === "done") {
+          statusMessage.innerText = `✅ ${message}`;
+          statusMessage.classList.remove("typing", "error");
+          statusMessage.classList.add("done");
+        } else {
+          statusMessage.innerText = `⏳ ${message}`;
+          statusMessage.classList.remove("done", "error");
+          statusMessage.classList.add("typing");
+        }
+      } catch {
+        statusMessage.innerText = `⏳ ${event.data}`;
+      }
+    });
+
+    eventSource.addEventListener("extracted_json", (event) => {
+      try {
+        const parsed = JSON.parse(event.data);
+        addExtractedDataCard(parsed);
+      } catch {
+        addMessage(`Extracted data preview:\n${event.data}`, "bot json-preview");
+      }
+    });
+
     eventSource.addEventListener("app_error", (event) => {
       eventSource.close();
       currentEventSource = null;
       botMessage.innerText = `⚠️ ${event.data}`;
       botMessage.classList.remove("typing");
+      statusMessage.innerText = "⚠️ Failed";
+      statusMessage.classList.remove("typing", "done");
+      statusMessage.classList.add("error");
     });
 
     eventSource.addEventListener("end", () => {
       eventSource.close();
       currentEventSource = null;
+      if (!statusMessage.classList.contains("error")) {
+        statusMessage.innerText = "✅ Completed.";
+        statusMessage.classList.remove("typing");
+        statusMessage.classList.add("done");
+      }
       if (fullResponse.trim() === "") {
         botMessage.innerText = "⚠️ No response returned";
         botMessage.classList.remove("typing");

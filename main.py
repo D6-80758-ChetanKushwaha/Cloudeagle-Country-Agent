@@ -1,4 +1,5 @@
 
+import json
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -12,6 +13,14 @@ app = FastAPI()
 from fastapi.middleware.cors import CORSMiddleware
 BASE_DIR = Path(__file__).resolve().parent
 INDEX_FILE = BASE_DIR / "index.html"
+STAGE_MESSAGES = {
+    "intent_extraction": "Understanding your request...",
+    "validation": "Validating country and requested fields...",
+    "tool_call": "Calling country data API...",
+    "data_extraction": "Extracting required information...",
+    "answer_generation": "Generating final response...",
+    "error_handler": "Handling request issue...",
+}
 
 app.add_middleware(
     CORSMiddleware,
@@ -58,12 +67,33 @@ async def stream_chat(query: str):
             "final_answer": "",
             "error": None
         }
+        started_nodes = set()
+        emitted_error_answer = False
 
         try:
             async for event in graph.astream_events(state, version="v2"):
+                event_name = event.get("event")
+                metadata = event.get("metadata", {})
+                node_name = metadata.get("langgraph_node")
+
+                if (
+                    event_name == "on_chain_start"
+                    and node_name in STAGE_MESSAGES
+                    and node_name not in started_nodes
+                ):
+                    started_nodes.add(node_name)
+                    yield {
+                        "event": "status",
+                        "data": json.dumps(
+                            {
+                                "stage": node_name,
+                                "message": STAGE_MESSAGES[node_name],
+                            }
+                        ),
+                    }
+
                 if event.get("event") == "on_chat_model_stream":
-                    metadata = event.get("metadata", {})
-                    if metadata.get("langgraph_node") != "answer_generation":
+                    if node_name != "answer_generation":
                         continue
                     token = _chunk_to_text(event.get("data", {}).get("chunk"))
                     if token:
@@ -71,10 +101,40 @@ async def stream_chat(query: str):
                             "event": "token",
                             "data": token
                         }
+
+                if event_name == "on_chain_end" and node_name == "error_handler":
+                    output = event.get("data", {}).get("output", {})
+                    if isinstance(output, dict):
+                        final_answer = output.get("final_answer", "")
+                        if final_answer:
+                            emitted_error_answer = True
+                            yield {
+                                "event": "token",
+                                "data": final_answer
+                            }
+
+                if event_name == "on_chain_end" and node_name == "data_extraction":
+                    output = event.get("data", {}).get("output", {})
+                    if isinstance(output, dict) and "extracted_data" in output:
+                        yield {
+                            "event": "extracted_json",
+                            "data": json.dumps(output["extracted_data"]),
+                        }
         except Exception as exc:
             yield {
                 "event": "app_error",
                 "data": str(exc)
+            }
+
+        if started_nodes and not emitted_error_answer:
+            yield {
+                "event": "status",
+                "data": json.dumps(
+                    {
+                        "stage": "done",
+                        "message": "Completed.",
+                    }
+                ),
             }
 
         yield {
