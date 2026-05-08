@@ -1,6 +1,7 @@
 # app/graph/builder.py
 
 from langgraph.graph import StateGraph, END
+from langgraph.checkpoint.memory import MemorySaver
 
 from app.graph.state import AgentState
 
@@ -95,4 +96,5 @@ builder.add_edge(
     END
 )
 
-graph = builder.compile()
+checkpointer = MemorySaver()
+graph = builder.compile(checkpointer=checkpointer)

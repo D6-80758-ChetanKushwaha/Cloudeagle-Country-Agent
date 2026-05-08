@@ -68,13 +68,53 @@ SUPPORTED_FIELDS = [
 ]
 
 
+def _conversation_history(messages, current_query: str) -> str:
+    if not messages:
+        return "No prior conversation."
+
+    rows = []
+    for message in messages:
+        content = getattr(message, "content", "")
+        if isinstance(content, list):
+            parts = []
+            for part in content:
+                if isinstance(part, dict) and part.get("type") == "text":
+                    parts.append(part.get("text", ""))
+            content = "".join(parts)
+        if not isinstance(content, str):
+            continue
+
+        text = content.strip()
+        if not text:
+            continue
+        if text == current_query.strip():
+            continue
+        if text.startswith("Extracted fields:"):
+            continue
+        if text == "Country API called successfully.":
+            continue
+
+        role = "User" if isinstance(message, HumanMessage) else "Assistant"
+        rows.append(f"{role}: {text}")
+
+    if not rows:
+        return "No prior conversation."
+
+    return "\n".join(rows[-8:])
+
+
 def intent_extraction_node(state: AgentState):
 
     query = state["user_query"]
+    history = _conversation_history(state.get("messages", []), query)
 
     messages = [
         HumanMessage(
-            content=f"{INTENT_PROMPT}\n\nUser Query:\n{query}"
+            content=(
+                f"{INTENT_PROMPT}\n\n"
+                f"Conversation History:\n{history}\n\n"
+                f"User Query:\n{query}"
+            )
         )
     ]
 
@@ -89,9 +129,6 @@ def intent_extraction_node(state: AgentState):
         return {
             "country": country,
             "fields": fields,
-            "messages": [
-                AIMessage(content=f"Extracted fields: {fields}")
-            ]
         }
 
     except Exception as e:
@@ -143,9 +180,6 @@ def tool_node(state: AgentState):
 
     return {
         "api_response": data,
-        "messages": [
-            AIMessage(content="Country API called successfully.")
-        ]
     }
 
 
@@ -169,10 +203,15 @@ async def answer_node(state: AgentState):
 
     query = state["user_query"]
     data = state["extracted_data"]
+    history = _conversation_history(state.get("messages", []), query)
 
     prompt = ANSWER_PROMPT.format(
         query=query,
         data=json.dumps(data, indent=2)
+    )
+    prompt = (
+        f"Conversation History:\n{history}\n\n"
+        f"{prompt}"
     )
 
     chunks = []

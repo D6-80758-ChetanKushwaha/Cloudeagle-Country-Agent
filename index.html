@@ -207,10 +207,26 @@
 </div>
 
 <script>
+  if (window.location.protocol === "file:") {
+    window.location.replace("http://127.0.0.1:8000/");
+  }
+
   const messagesDiv = document.getElementById("messages");
   const input = document.getElementById("input");
   const API_BASE = window.location.protocol === "file:" ? "http://127.0.0.1:8000" : "";
+  const RESOLVED_API_BASE = API_BASE || window.location.origin;
+  const SESSION_STORAGE_KEY = "country-chat-session-id";
   let currentEventSource = null;
+  let chatSessionId = localStorage.getItem(SESSION_STORAGE_KEY) || "";
+
+  if (!chatSessionId) {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      chatSessionId = window.crypto.randomUUID();
+    } else {
+      chatSessionId = `session-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    }
+    localStorage.setItem(SESSION_STORAGE_KEY, chatSessionId);
+  }
 
   function addMessage(text, type) {
     const msg = document.createElement("div");
@@ -290,9 +306,16 @@
     let fullResponse = "";
 
     const eventSource = new EventSource(
-      `${API_BASE}/chat/stream?query=${encodeURIComponent(query)}`
+      `${RESOLVED_API_BASE}/chat/stream?query=${encodeURIComponent(query)}&session_id=${encodeURIComponent(chatSessionId)}`
     );
     currentEventSource = eventSource;
+
+    eventSource.addEventListener("session", (event) => {
+      const incomingSessionId = (event.data || "").trim();
+      if (!incomingSessionId) return;
+      chatSessionId = incomingSessionId;
+      localStorage.setItem(SESSION_STORAGE_KEY, chatSessionId);
+    });
 
     eventSource.addEventListener("token", (event) => {
       fullResponse += event.data;
@@ -356,7 +379,7 @@
       eventSource.close();
       currentEventSource = null;
       if (fullResponse.trim() === "") {
-        botMessage.innerText = "⚠️ Error receiving response";
+        botMessage.innerText = `⚠️ Could not reach backend at ${RESOLVED_API_BASE}. Start server and try again.`;
         botMessage.classList.remove("typing");
       }
     };

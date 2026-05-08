@@ -1,6 +1,7 @@
 
 import json
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
@@ -54,8 +55,15 @@ def _chunk_to_text(chunk) -> str:
 
 
 @app.get("/chat/stream")
-async def stream_chat(query: str):
+async def stream_chat(query: str, session_id: str | None = None):
     async def event_generator():
+        thread_id = (session_id or "").strip() or f"session-{uuid4().hex}"
+        run_config = {"configurable": {"thread_id": thread_id}}
+
+        yield {
+            "event": "session",
+            "data": thread_id
+        }
 
         state = {
             "messages": [HumanMessage(content=query)],
@@ -71,7 +79,11 @@ async def stream_chat(query: str):
         emitted_error_answer = False
 
         try:
-            async for event in graph.astream_events(state, version="v2"):
+            async for event in graph.astream_events(
+                state,
+                config=run_config,
+                version="v2"
+            ):
                 event_name = event.get("event")
                 metadata = event.get("metadata", {})
                 node_name = metadata.get("langgraph_node")
